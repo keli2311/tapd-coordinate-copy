@@ -197,9 +197,20 @@
         unique.set(key, { el: candidates[0] || root, label, text: coord.raw, coord, index: 0 });
       });
       previews.forEach((panel) => {
-        previewRoots(panel).forEach((previewRoot) => {
-          addPreviewText(previewRoot.innerText || previewRoot.textContent || '', previewRoot);
-          previewRoot.querySelectorAll?.('iframe').forEach((frame) => {
+        // Limit preview extraction to the bug title, left detail content, and comments.
+        // The right field panel, attachments, checklist, and workflow contain unrelated numbers.
+        const excluded = '.detail-container-right, .entity-detail-right, .workitem-detail-sidepanel__right, [class*="attachment" i], [class*="checklist" i], [class*="workflow" i]';
+        const left = panel.querySelector('.detail-container-left__scroll-wrapper, .detail-container-left, .detail-container-content');
+        const title = panel.querySelector('.detail-container-header-top, .detail-container-header, h1');
+        const roots = [title, left].filter(Boolean);
+        roots.forEach((root) => {
+          const nodes = [(root === title ? root : null), ...root.querySelectorAll?.('p, div, li, td, blockquote, pre, h1, h2, h3') || []]
+            .filter((el) => el && !el.closest?.(excluded));
+          nodes.forEach((el) => {
+            const label = title && (el === title || title.contains(el)) ? '标题' : '详细内容';
+            addPreviewText(el.innerText || el.textContent || '', el, label);
+          });
+          root.querySelectorAll?.('iframe').forEach((frame) => {
             try { if (frame.contentDocument?.body) addPreviewText(frame.contentDocument.body.innerText || frame.contentDocument.body.textContent || '', frame.contentDocument, '详细内容'); } catch (_) {}
           });
         });
