@@ -80,6 +80,7 @@
       const x = nx ?? ax ?? '';
       const y = ny ?? ay ?? by ?? '';
       const z = nz ?? az ?? xz ?? bz ?? '';
+      if ([x, y, z].every(value => value !== '' && Number(value) === 0)) continue;
       if (x || y || z) found.push({ x, y, z, raw });
     }
     return found;
@@ -135,7 +136,11 @@
       const header = panel.querySelector('.detail-container-header-id');
       const shown = textOf(header).match(/^ID\s*[:：]\s*(\d+)$/i)?.[1];
       // The URL ID exceeds Number precision. TAPD displays only the trailing digits.
-      if (shown && id.endsWith(shown)) return [panel];
+      // Scrolling replaces the ID button with a sticky title. The status field
+      // in this drawer keeps the complete work item ID in both layouts.
+      const status = panel.querySelector('.entity-detail-right-col__status-value .light-editable[id]');
+      if (shown && !id.endsWith(shown)) continue;
+      if (status ? status.id === id : shown) return [panel];
     }
     return [];
   }
