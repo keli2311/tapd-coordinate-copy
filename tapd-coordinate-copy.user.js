@@ -19,7 +19,9 @@
   const SEP = '\\s*[,;.、|]?\\s*';
   const YZ = 'Y' + AXIS + '(?:' + SEP + 'Z' + AXIS + ')?';
   const LABELS = 'X' + AXIS + SEP + '(?:' + YZ + '|Z' + AXIS + ')|Y' + AXIS + SEP + 'Z' + AXIS;
-  const GAP = '(?:[ \\t]*[,;、|][ \\t]*|[ \\t]+)';
+  // Pure numeric triples require an explicit separator. This prevents text such
+  // as image labels or version fragments like "1 0 0" from becoming coordinates.
+  const GAP = '[ \\t]*[,;、|][ \\t]*';
   const TRIPLE = [NUMBER, NUMBER, NUMBER].map(n => '(' + n + ')').join(GAP);
   const COORD_RE = new RegExp('(?:[(\\[]\\s*)?(?:(?:' + LABELS + ')(?!\\d)|(?<![\\w.+-])' +
     TRIPLE + '(?!\\w|\\.\\d|' + GAP + NUMBER + '))(?:\\s*[)\\]])?', 'gi');
