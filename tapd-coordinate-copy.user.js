@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         TAPD 坐标提取与复制
 // @namespace    tapd-coordinate-tools
-// @version      1.4.3
-// @description  汇总 TAPD 标题和详细内容中的 XYZ 坐标，兼容中英文括号/逗号与空值格式，支持定位与单值复制
+// @version      1.4.4
+// @description  汇总 TAPD 标题和详细内容中的 XYZ 坐标，支持带轴名或纯数字三元组、中文标点和空值，支持定位与单值复制
 // @updateURL    https://raw.githubusercontent.com/keli2311/tapd-coordinate-copy/main/tapd-coordinate-copy.user.js
 // @downloadURL  https://raw.githubusercontent.com/keli2311/tapd-coordinate-copy/main/tapd-coordinate-copy.user.js
 // @match        https://tapd.tencent.com/*
@@ -14,16 +14,16 @@
 (function () {
   'use strict';
 
-  const COORD_VALUE = '[-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)?';
-  const COORD_SEP = '[,\\uFF0C]?\\s*';
-  const COORD_RE = new RegExp(
-    `[\\uFF08(]\\s*(?:` +
-      `X\\s*=\\s*(${COORD_VALUE})\\s*(?:${COORD_SEP}Y\\s*=\\s*(${COORD_VALUE})\\s*)?${COORD_SEP}Z\\s*=\\s*(${COORD_VALUE})` +
-      `|X\\s*=\\s*(${COORD_VALUE})\\s*${COORD_SEP}Y\\s*=\\s*(${COORD_VALUE})` +
-      `|Y\\s*=\\s*(${COORD_VALUE})\\s*${COORD_SEP}Z\\s*=\\s*(${COORD_VALUE})` +
-    `)\\s*[\\uFF09)]`,
-    'gi'
-  );
+  const NUMBER = '[-+]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)';
+  const AXIS = '\\s*[:=]\\s*(' + NUMBER + ')?';
+  const SEP = '\\s*[,;.、|]?\\s*';
+  const YZ = 'Y' + AXIS + '(?:' + SEP + 'Z' + AXIS + ')?';
+  const LABELS = 'X' + AXIS + SEP + '(?:' + YZ + '|Z' + AXIS + ')|Y' + AXIS + SEP + 'Z' + AXIS;
+  const GAP = '(?:[ \\t]*[,;、|][ \\t]*|[ \\t]+)';
+  const TRIPLE = [NUMBER, NUMBER, NUMBER].map(n => '(' + n + ')').join(GAP);
+  const COORD_RE = new RegExp('(?:[(\\[]\\s*)?(?:(?:' + LABELS + ')(?!\\d)|(?<![\\w.+-])' +
+    TRIPLE + '(?!\\w|\\.\\d|' + GAP + NUMBER + '))(?:\\s*[)\\]])?', 'gi');
+
   const ROOT_ID = 'tapd-coordinate-panel';
   let records = [];
   let manuallyClosed = false;
@@ -64,21 +64,23 @@
     return line.length > 220 ? `${line.slice(0, 217)}...` : line;
   }
 
-  function axisValue(raw, axis) {
-    const match = new RegExp(`${axis}\\s*=\\s*(${COORD_VALUE})`, 'i').exec(raw);
-    const value = match ? match[1] : '';
-    return /[0-9]/.test(value) ? value : '';
-  }
-
   function parse(text) {
     const found = [];
-    COORD_RE.lastIndex = 0;
-    let match;
-    while ((match = COORD_RE.exec(text))) {
-      const x = axisValue(match[0], 'X');
-      const y = axisValue(match[0], 'Y');
-      const z = axisValue(match[0], 'Z');
-      if (x || y || z) found.push({ x, y, z, raw: match[0] });
+    // Preserve character offsets for jumping to the original text.
+    const normalized = text.replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .replace(/−/g, '-').replace(/[\u3000\u00a0]/g, ' ').replace(/【/g, '[').replace(/】/g, ']');
+    for (const match of normalized.matchAll(COORD_RE)) {
+      const [, ax, ay, az, xz, by, bz, nx, ny, nz] = match;
+      const raw = text.slice(match.index, match.index + match[0].length);
+      if (nx !== undefined) {
+        const before = normalized.slice(Math.max(0, match.index - 48), match.index);
+        if (/(?:\d(?:[ \t]*[,;、|][ \t]*|[ \t]+)|(?:rgba?|hsla?|版本号?|日期|分辨率|颜色|version)\s*[:=]?\s*[(\[]?\s*)$/i.test(before)) continue;
+        if (/^(19|20)\d\d$/.test(nx) && +ny >= 1 && +ny <= 12 && +nz >= 1 && +nz <= 31 && !/坐标\s*[:=]?\s*$/.test(before)) continue;
+      }
+      const x = nx ?? ax ?? '';
+      const y = ny ?? ay ?? by ?? '';
+      const z = nz ?? az ?? xz ?? bz ?? '';
+      if (x || y || z) found.push({ x, y, z, raw });
     }
     return found;
   }
@@ -125,13 +127,17 @@
 
   function previewContainers() {
     if (!isPreviewPage()) return [];
-    if (location.pathname.includes('/worktable/search')) {
-      return [...document.querySelectorAll('.workitem-detail-sidepanel .el-drawer[role="dialog"]')]
-        .filter((el) => el.offsetWidth > 0 && el.offsetHeight > 0);
+    // app-wrap--ai-drawer wraps the background list. Only accept a work item drawer.
+    const id = new URLSearchParams(location.search).get('dialog_preview_id').slice(4);
+    const panels = document.querySelectorAll('.workitem-detail-sidepanel .el-drawer__body');
+    for (const panel of [...panels].reverse()) {
+      if (!panel.offsetWidth || !panel.offsetHeight || panel.closest('[aria-hidden="true"]')) continue;
+      const header = panel.querySelector('.detail-container-header-id');
+      const shown = textOf(header).match(/^ID\s*[:：]\s*(\d+)$/i)?.[1];
+      // The URL ID exceeds Number precision. TAPD displays only the trailing digits.
+      if (shown && id.endsWith(shown)) return [panel];
     }
-    return [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], [class*="drawer" i], [class*="preview" i], [class*="modal" i], [data-testid*="preview" i], [style*="flex: 1 1 0%"]')]
-      .filter((el) => el.offsetWidth > 0 && el.offsetHeight > 0)
-      .sort((a, b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height - a.getBoundingClientRect().width * a.getBoundingClientRect().height);
+    return [];
   }
 
   function shouldRun() {
@@ -197,7 +203,7 @@
       documentsIn(document).forEach((doc) => {
         rootsIn(doc).forEach((root) => {
         const base = root.body || root;
-        const sources = [base.innerText || '', base.textContent || '', base.innerHTML || ''];
+        const sources = [base.innerText ?? base.textContent ?? ''];
         sources.forEach((pageText) => parse(pageText).forEach((coord) => {
           const key = coordKey(coord);
           if (unique.has(key)) return;
@@ -261,7 +267,7 @@
 
   function findAnchorFor(raw) {
     const previews = previewContainers();
-    if (previews.length) {
+    if (isPreviewPage()) {
       for (const panel of previews) {
         for (const root of previewRoots(panel)) {
           const found = smallestContainers(root, raw, 'p, div, li, td, blockquote, pre, h1, h2, h3');
@@ -330,9 +336,9 @@
   }
 
   function jump(el, raw) {
-    const isBugDetail = /\/bug\/detail\//.test(location.pathname);
-    let target = isBugDetail ? findAnchorFor(raw) : (el && el.isConnected ? el : findAnchorFor(raw));
-    if (!target && el && el.isConnected) target = el;
+    if (!shouldRun()) return;
+    let target = findAnchorFor(raw);
+    if (!target && !isPreviewPage() && el?.isConnected) target = el;
     if (!target) return;
     target = deepestTextContainer(target, raw);
     const frame = frameOf(target);
@@ -406,7 +412,9 @@
   // parent document's MutationObserver.
   [500, 1500, 3000, 6000].forEach((delay) => setTimeout(scan, delay));
   setInterval(() => {
-    if (!manuallyClosed && shouldRun() && previewContainers().length) scan();
+    if (manuallyClosed) return;
+    if (isPreviewPage()) scan();
+    else if (!shouldRun()) document.getElementById(ROOT_ID)?.remove();
   }, 2500);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { if (isPreviewPage()) schedulePanel(); else createPanel(); });
   else if (isPreviewPage()) schedulePanel();
