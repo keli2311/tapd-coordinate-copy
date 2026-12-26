@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         TAPD 坐标提取与复制
 // @namespace    tapd-coordinate-tools
-// @version      1.4.6
+// @version      1.4.7
 // @description  汇总 TAPD 标题和详细内容中的 XYZ 坐标，支持带轴名或纯数字三元组、中文标点和空值，支持定位与单值复制
 // @updateURL    https://raw.githubusercontent.com/keli2311/tapd-coordinate-copy/main/tapd-coordinate-copy.user.js
 // @downloadURL  https://raw.githubusercontent.com/keli2311/tapd-coordinate-copy/main/tapd-coordinate-copy.user.js
@@ -130,9 +130,11 @@
 
   function previewContainers() {
     if (!isPreviewPage()) return [];
-    // app-wrap--ai-drawer wraps the background list. Only accept a work item drawer.
+    // TAPD supports both the side drawer and the centered dialog preview.
     const id = new URLSearchParams(location.search).get('dialog_preview_id').slice(4);
-    const panels = document.querySelectorAll('.workitem-detail-sidepanel .el-drawer__body');
+    const panels = document.querySelectorAll(
+      '.workitem-detail-sidepanel .el-drawer__body, .dialog-preview'
+    );
     for (const panel of [...panels].reverse()) {
       if (!panel.offsetWidth || !panel.offsetHeight || panel.closest('[aria-hidden="true"]')) continue;
       const header = panel.querySelector('.detail-container-header-id');
@@ -448,3 +450,4 @@
   else if (isPreviewPage()) schedulePanel();
   else createPanel();
 })();
+
