@@ -206,14 +206,24 @@
         const title = panel.querySelector('.detail-container-header-top, .detail-container-header, h1');
         const roots = [title, left].filter(Boolean);
         roots.forEach((root) => {
-          const nodes = [(root === title ? root : null), ...root.querySelectorAll?.('p, div, li, td, blockquote, pre, h1, h2, h3') || []]
-            .filter((el) => el && !el.closest?.(excluded));
-          nodes.forEach((el) => {
-            const label = title && (el === title || title.contains(el)) ? '标题' : '详细内容';
-            addPreviewText(el.innerText || el.textContent || '', el, label);
+          // TAPD renders the description inside richtext-preview's Shadow DOM.
+          const scopes = [root];
+          const visitShadowRoots = (scope) => scope.querySelectorAll?.('*').forEach((el) => {
+            if (!el.shadowRoot) return;
+            scopes.push(el.shadowRoot);
+            visitShadowRoots(el.shadowRoot);
           });
-          root.querySelectorAll?.('iframe').forEach((frame) => {
-            try { if (frame.contentDocument?.body) addPreviewText(frame.contentDocument.body.innerText || frame.contentDocument.body.textContent || '', frame.contentDocument, '详细内容'); } catch (_) {}
+          visitShadowRoots(root);
+          scopes.forEach((scope) => {
+            const nodes = [(scope === root && root === title ? title : null), ...scope.querySelectorAll?.('p, div, li, td, blockquote, pre, h1, h2, h3') || []]
+              .filter((el) => el && !el.closest?.(excluded));
+            nodes.forEach((el) => {
+              const label = title && (el === title || title.contains(el)) ? '标题' : '详细内容';
+              addPreviewText(el.innerText || el.textContent || '', el, label);
+            });
+            scope.querySelectorAll?.('iframe').forEach((frame) => {
+              try { if (frame.contentDocument?.body) addPreviewText(frame.contentDocument.body.innerText || frame.contentDocument.body.textContent || '', frame.contentDocument, '详细内容'); } catch (_) {}
+            });
           });
         });
       });
